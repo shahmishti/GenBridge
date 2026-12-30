@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Dashboard – GenBridge</title>
+  <link rel="icon" type="image/png" href="genbridge-logo.png" />
   <link rel="stylesheet" href="styles.css"/>
   <script>
     (function() {
@@ -352,21 +353,9 @@
       gEl.style.display = 'inline-flex';
     }
 
-    // Stats
-    const allTasks = Tasks.getAll();
-    if (user.role === 'seeker') {
-      const myTasks = Tasks.getByUser(user.id);
-      document.getElementById('stat-posted').textContent = myTasks.length;
-      document.getElementById('stat-done').textContent = myTasks.filter(t => t.status === 'completed').length;
-      document.getElementById('stat-posted-label').textContent = t('tasks_posted');
-      document.getElementById('stat-done-label').textContent = t('completed');
-    } else {
-      const myHelps = allTasks.filter(t => t.acceptedById === user.id);
-      document.getElementById('stat-posted').textContent = myHelps.length;
-      document.getElementById('stat-done').textContent = myHelps.filter(t => t.status === 'completed').length;
-      document.getElementById('stat-posted-label').textContent = t('helps_taken');
-      document.getElementById('stat-done-label').textContent = t('completed');
-    }
+    // Stats labels
+    document.getElementById('stat-posted-label').textContent = user.role === 'seeker' ? t('tasks_posted') : t('helps_taken');
+    document.getElementById('stat-done-label').textContent = t('completed');
 
     // Quick actions label
     document.getElementById('qa-heading').textContent = t('quick_actions');
@@ -398,26 +387,15 @@
     }
     document.getElementById('view-all-link').textContent = t('view_all');
 
-    // Tasks
     const container = document.getElementById('tasks-container');
-    const displayTasks = user.role === 'seeker'
-      ? Tasks.getByUser(user.id).slice(0, 4)
-      : allTasks.filter(t => t.status === 'open').slice(0, 4);
+    container.innerHTML = `<div class="empty-state"><p>Loading tasks…</p></div>`;
 
     // ===== SEEKER PANELS: Helper Selector + Location Filter =====
     if (user.role === 'seeker') {
       document.getElementById('helper-selector-panel').style.display = 'block';
       document.getElementById('location-filter-panel').style.display = 'block';
 
-      // Demo helper profiles (young generation helpers)
-      const demoHelpers = [
-        { id: 'h1', name: 'Aryan Sharma', age: 22, skills: ['Tech Help', 'Shopping'], rating: 4.9, reviews: 31, dist: '1.2 km', color: '#3b82f6' },
-        { id: 'h2', name: 'Priya Desai', age: 20, skills: ['Errands', 'Companion'], rating: 4.8, reviews: 24, dist: '0.8 km', color: '#8b5cf6' },
-        { id: 'h3', name: 'Rohan Mehta', age: 24, skills: ['Household', 'Medical'], rating: 4.7, reviews: 18, dist: '1.9 km', color: '#10b981' },
-        { id: 'h4', name: 'Sneha Patil', age: 21, skills: ['Shopping', 'Companion'], rating: 4.9, reviews: 42, dist: '2.4 km', color: '#f59e0b' },
-        { id: 'h5', name: 'Karan Nair', age: 23, skills: ['Tech Help', 'Errands'], rating: 4.6, reviews: 15, dist: '3.1 km', color: '#ef4444' },
-      ];
-
+      let availableHelpers = [];
       let selectedHelperId = null;
 
       function renderHelpers() {
@@ -426,24 +404,24 @@
           <button class="helper-any-btn ${!selectedHelperId ? 'selected' : ''}" onclick="pickHelper(null)">
             <span style="font-size:1.1rem;">&#127758;</span> Any Available Helper
           </button>
-        ` + demoHelpers.map(h => {
-          const initials = h.name.split(' ').map(n=>n[0]).join('');
-          const stars = '★'.repeat(Math.round(h.rating)) + '☆'.repeat(5-Math.round(h.rating));
-          return `
-          <div class="helper-profile-row ${selectedHelperId === h.id ? 'selected' : ''}" onclick="pickHelper('${h.id}')">
-            <div class="helper-avatar-sm" style="background:${h.color};">${initials}</div>
-            <div class="helper-info">
-              <div class="h-name">${h.name} <span style="font-size:0.72rem;color:var(--text-muted);font-weight:400;">(${h.age} yrs)</span></div>
-              <div class="h-meta">
-                <span class="h-rating">${stars} ${h.rating}</span>
-                <span>${h.reviews} reviews</span>
-                <span>&#128205; ${h.dist}</span>
-              </div>
-              <div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">${h.skills.join(' · ')}</div>
-            </div>
-            <span class="helper-check">&#10003;</span>
-          </div>`;
-        }).join('');
+        ` + (availableHelpers.length === 0
+          ? `<div style="font-size:0.8rem;color:var(--text-muted);padding:0.6rem 0.4rem;">Registered helpers will appear here once they sign up.</div>`
+          : availableHelpers.map(h => {
+              const ratingVal = h.avgRating ? Number(h.avgRating) : null;
+              const stars = ratingVal ? ('★'.repeat(Math.round(ratingVal)) + '☆'.repeat(5 - Math.round(ratingVal))) : 'New';
+              return `
+              <div class="helper-profile-row ${String(selectedHelperId) === String(h.id) ? 'selected' : ''}" onclick="pickHelper(${h.id})">
+                ${avatarHTML(h.name, h.photo, 38, '0.9rem')}
+                <div class="helper-info">
+                  <div class="h-name">${h.name}</div>
+                  <div class="h-meta">
+                    <span class="h-rating">${stars}${ratingVal ? ' ' + h.avgRating : ''}</span>
+                    <span>${h.reviewCount || 0} reviews</span>
+                  </div>
+                </div>
+                <span class="helper-check">&#10003;</span>
+              </div>`;
+            }).join(''));
       }
 
       window.pickHelper = function(id) {
@@ -452,11 +430,12 @@
         const banner = document.getElementById('selected-helper-banner');
         const bannerText = document.getElementById('selected-helper-text');
         if (id) {
-          const h = demoHelpers.find(x => x.id === id);
-          bannerText.textContent = h.name + ' selected for your next task';
-          banner.style.display = 'flex';
-          // Store preference
-          try { localStorage.setItem('gb_preferred_helper', JSON.stringify(h)); } catch(e){}
+          const h = availableHelpers.find(x => String(x.id) === String(id));
+          if (h) {
+            bannerText.textContent = h.name + ' selected for your next task';
+            banner.style.display = 'flex';
+            try { localStorage.setItem('gb_preferred_helper', JSON.stringify(h)); } catch(e){}
+          }
         } else {
           bannerText.textContent = 'Any available helper';
           banner.style.display = 'flex';
@@ -464,16 +443,21 @@
         }
       };
 
-      renderHelpers();
-
-      // Restore saved preference
-      try {
-        const saved = localStorage.getItem('gb_preferred_helper');
-        if (saved) {
-          const sh = JSON.parse(saved);
-          if (demoHelpers.find(h => h.id === sh.id)) { selectedHelperId = sh.id; renderHelpers(); }
-        }
-      } catch(e){}
+      Users.getHelpers()
+        .then(helpers => {
+          availableHelpers = helpers || [];
+          try {
+            const saved = localStorage.getItem('gb_preferred_helper');
+            if (saved) {
+              const sh = JSON.parse(saved);
+              if (availableHelpers.find(h => String(h.id) === String(sh.id))) {
+                selectedHelperId = sh.id;
+              }
+            }
+          } catch(e){}
+          renderHelpers();
+        })
+        .catch(() => renderHelpers());
     }
 
     // ===== LOCATION RADIUS FILTER =====
@@ -510,7 +494,7 @@
         (pos) => {
           userLat = pos.coords.latitude;
           userLng = pos.coords.longitude;
-          btn.textContent = '&#10003; Location Active';
+          btn.innerHTML = '&#10003; Location Active';
           btn.style.background = 'var(--green, #22c55e)';
           btn.style.color = '#fff';
           try { localStorage.setItem('gb_user_lat', userLat); localStorage.setItem('gb_user_lng', userLng); } catch(e){}
@@ -533,32 +517,51 @@
     updateRadiusStatus();
     // ===== END PANELS =====
 
-    if (displayTasks.length === 0) {
-      container.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-icon">${user.role === 'seeker' ? '' : '🔍'}</div>
-          <p>${user.role === 'seeker' ? 'You haven\'t posted any tasks yet.' : 'No open tasks available right now.'}</p>
-          ${user.role === 'seeker' ? '<a href="post-task.html" class="btn btn-primary">Post Your First Task</a>' : ''}
-        </div>`;
-    } else {
-      const statusColors = { open: 'badge-blue', accepted: 'badge-orange', completed: 'badge-green' };
-      container.innerHTML = `<div class="task-grid">` + displayTasks.map(t => `
-        <div class="task-card fade-in">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:0.5rem;">
-            <span class="badge badge-blue">${t.category || 'General'}</span>
-            <span class="badge ${statusColors[t.status] || 'badge-blue'}">${t.status}</span>
-          </div>
-          <h3 class="translate-text">${t.title}</h3>
-          <p class="translate-text" data-max-length="80" data-full-text="${(t.description||'').replace(/"/g, '&quot;')}" style="font-size:0.85rem;color:var(--text-muted);margin:0.4rem 0 0.7rem;">${t.description?.slice(0,80)}…</p>
-          <div class="task-meta">
-            <span>${t.lat && t.lng ? `<a href="https://www.google.com/maps?q=${t.lat},${t.lng}" target="_blank" title="View Map" style="color:var(--blue);text-decoration:none;font-weight:600;">📍 ${t.location}</a>` : t.location}</span>
-            <span>${t.pay}</span>
-            <span>👤 ${t.postedBy}</span>
-          </div>
-          ${t.urgent ? '<span class="badge badge-orange">Urgent</span>' : ''}
-        </div>
-      `).join('') + `</div>`;
-    }
+    (async function loadDashboardTasks() {
+      try {
+        let displayTasks = [];
+        if (user.role === 'seeker') {
+          const myTasks = await Tasks.getMine();
+          document.getElementById('stat-posted').textContent = myTasks.length;
+          document.getElementById('stat-done').textContent = myTasks.filter(t => t.status === 'completed').length;
+          displayTasks = myTasks.slice(0, 4);
+        } else {
+          const [openTasks, myHelps] = await Promise.all([Tasks.getAll('open'), Tasks.getAccepted()]);
+          document.getElementById('stat-posted').textContent = myHelps.length;
+          document.getElementById('stat-done').textContent = myHelps.filter(t => t.status === 'completed').length;
+          displayTasks = openTasks.slice(0, 4);
+        }
+
+        if (displayTasks.length === 0) {
+          container.innerHTML = `
+            <div class="empty-state">
+              <div class="empty-icon">${user.role === 'seeker' ? '' : '🔍'}</div>
+              <p>${user.role === 'seeker' ? 'You haven\'t posted any tasks yet.' : 'No open tasks available right now.'}</p>
+              ${user.role === 'seeker' ? '<a href="post-task.html" class="btn btn-primary">Post Your First Task</a>' : ''}
+            </div>`;
+        } else {
+          const statusColors = { open: 'badge-blue', accepted: 'badge-orange', completed: 'badge-green' };
+          container.innerHTML = `<div class="task-grid">` + displayTasks.map(t => `
+            <div class="task-card fade-in">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:0.5rem;">
+                <span class="badge badge-blue">${t.category || 'General'}</span>
+                <span class="badge ${statusColors[t.status] || 'badge-blue'}">${t.status}</span>
+              </div>
+              <h3 class="translate-text">${t.title}</h3>
+              <p class="translate-text" data-max-length="80" data-full-text="${(t.description||'').replace(/"/g, '&quot;')}" style="font-size:0.85rem;color:var(--text-muted);margin:0.4rem 0 0.7rem;">${(t.description||'').slice(0,80)}…</p>
+              <div class="task-meta">
+                <span>${t.lat && t.lng ? `<a href="https://www.google.com/maps?q=${t.lat},${t.lng}" target="_blank" title="View Map" style="color:var(--blue);text-decoration:none;font-weight:600;">📍 ${t.location}</a>` : t.location}</span>
+                <span>${t.pay}</span>
+                <span>👤 ${t.postedBy}</span>
+              </div>
+              ${t.urgent ? '<span class="badge badge-orange">Urgent</span>' : ''}
+            </div>
+          `).join('') + `</div>`;
+        }
+      } catch (err) {
+        container.innerHTML = `<div class="empty-state"><p>Could not load tasks: ${err.message}</p></div>`;
+      }
+    })();
   </script>
 </body>
 </html>

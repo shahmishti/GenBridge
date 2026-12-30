@@ -5,6 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GenBridge – Connecting Generations</title>
+  <link rel="icon" type="image/png" href="genbridge-logo.png" />
   <link rel="stylesheet" href="styles.css" />
   <script>
     (function () {
@@ -80,23 +81,45 @@
     .auth-logo {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 14px;
       font-family: 'Playfair Display', serif;
       font-size: 1.9rem;
       font-weight: 700;
       color: #fff;
+      z-index: 1;
     }
 
-    .auth-logo-icon {
-      width: 48px;
-      height: 48px;
-      background: rgba(255, 255, 255, 0.2);
-      border-radius: 14px;
-      display: flex;
+    .auth-logo-img {
+      width: 64px;
+      height: 64px;
+      object-fit: contain;
+      background: #ffffff;
+      border-radius: 16px;
+      padding: 4px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+      flex-shrink: 0;
+    }
+
+    .mobile-brand {
+      display: none;
       align-items: center;
       justify-content: center;
+      gap: 10px;
+      margin-bottom: 1rem;
+      font-family: 'Playfair Display', serif;
       font-size: 1.5rem;
-      backdrop-filter: blur(10px);
+      font-weight: 700;
+      color: var(--blue);
+    }
+
+    .mobile-brand img {
+      width: 44px;
+      height: 44px;
+      object-fit: contain;
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 3px;
+      border: 1px solid var(--border);
     }
 
     .auth-hero-text {
@@ -430,6 +453,10 @@
       .auth-right {
         padding: 1.5rem;
       }
+
+      .mobile-brand {
+        display: flex;
+      }
     }
 
     [data-theme="dark"] .auth-tab.active,
@@ -469,7 +496,8 @@
     <!-- LEFT -->
     <div class="auth-left">
       <div class="auth-logo">
-        <div class="auth-logo-icon"></div>GenBridge
+        <img src="genbridge-logo.png" alt="GenBridge Logo" class="auth-logo-img" />
+        <span>GenBridge</span>
       </div>
       <div class="auth-hero-text">
         <h2 id="left-title">Connecting Seniors with Caring Helpers</h2>
@@ -486,6 +514,10 @@
 
     <!-- RIGHT -->
     <div class="auth-right">
+      <div class="mobile-brand">
+        <img src="genbridge-logo.png" alt="GenBridge Logo" />
+        <span>GenBridge</span>
+      </div>
       <div class="auth-tabs">
         <button class="auth-tab active" id="tab-signin" onclick="switchTab('signin')">Sign In</button>
         <button class="auth-tab" id="tab-signup" onclick="switchTab('signup')">Create Account</button>
@@ -650,7 +682,7 @@
 
   <script src="app.js"></script>
   <script>
-    if (Auth.getUser()) window.location.href = 'dashboard.html';
+    if (Auth.getUser() && Auth.getToken()) window.location.href = 'dashboard.html';
     seedDemoTasks();
 
     // Apply language to page labels
@@ -827,28 +859,35 @@
       document.getElementById('signin-otp').value = '1234';
     }
 
-    function handleSignin() {
-      if (currentSignInMethod === 'email') {
-        const email = document.getElementById('signin-email').value.trim();
-        const password = document.getElementById('signin-password').value;
-        if (!email || !password) return showError('signin-error', 'Please fill in all fields.');
-        const user = Users.findByEmail(email);
-        if (!user || user.password !== password) return showError('signin-error', 'Invalid email or password.');
-        Auth.setUser(user);
-        window.location.href = 'dashboard.html';
-      } else {
-        const phone = document.getElementById('signin-phone').value.trim();
-        const otp = document.getElementById('signin-otp').value.trim();
-        if (!phone || !otp) return showError('signin-error', 'Please enter mobile number and OTP.');
-        if (otp !== '1234') return showError('signin-error', 'Invalid OTP. Use 1234 for demo.');
-        const user = Users.findByPhone(phone);
-        if (!user) return showError('signin-error', 'No account found for this mobile number.');
-        Auth.setUser(user);
-        window.location.href = 'dashboard.html';
+    async function handleSignin() {
+      const btn = document.getElementById('si-btn');
+      const origText = btn.textContent;
+      try {
+        if (currentSignInMethod === 'email') {
+          const email = document.getElementById('signin-email').value.trim();
+          const password = document.getElementById('signin-password').value;
+          if (!email || !password) return showError('signin-error', 'Please fill in all fields.');
+          btn.disabled = true;
+          btn.textContent = 'Signing in…';
+          await Auth.signin(email, password);
+          window.location.href = 'dashboard.html';
+        } else {
+          const phone = document.getElementById('signin-phone').value.trim();
+          const otp = document.getElementById('signin-otp').value.trim();
+          if (!phone || !otp) return showError('signin-error', 'Please enter mobile number and OTP.');
+          btn.disabled = true;
+          btn.textContent = 'Signing in…';
+          await Auth.signinPhone(phone, otp);
+          window.location.href = 'dashboard.html';
+        }
+      } catch (err) {
+        showError('signin-error', err.message || 'Sign in failed.');
+        btn.disabled = false;
+        btn.textContent = origText;
       }
     }
 
-    function handleSignup() {
+    async function handleSignup() {
       const name = document.getElementById('signup-name').value.trim();
       const email = document.getElementById('signup-email').value.trim();
       const phone = document.getElementById('signup-phone').value.trim();
@@ -857,11 +896,28 @@
       if (!name || !email || !phone || !idNum || !password) return showError('signup-error', 'Please fill in all fields.');
       if (password.length < 6) return showError('signup-error', 'Password must be at least 6 characters.');
       if (!capturedPhotoData) return showError('signup-error', 'Please add a verification photo to continue.');
-      if (Users.findByEmail(email)) return showError('signup-error', 'An account with this email already exists.');
-      if (Users.findByPhone(phone)) return showError('signup-error', 'An account with this mobile number already exists.');
-      const user = Users.add({ name, email, phone, idNumber: idNum, password, role: selectedRole, gender: selectedGender, photo: capturedPhotoData });
-      Auth.setUser(user);
-      window.location.href = 'dashboard.html';
+
+      const btn = document.getElementById('su-btn');
+      const origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Creating account…';
+      try {
+        await Auth.signup({
+          name,
+          email,
+          phone,
+          govt_id: idNum,
+          password,
+          role: selectedRole,
+          gender: selectedGender,
+          photo: capturedPhotoData
+        });
+        window.location.href = 'dashboard.html';
+      } catch (err) {
+        showError('signup-error', err.message || 'Could not create account.');
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
     }
 
     // for light dark theme

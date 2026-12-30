@@ -4,6 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Tasks Nearby – GenBridge</title>
+  <link rel="icon" type="image/png" href="genbridge-logo.png" />
   <link rel="stylesheet" href="styles.css"/>
   <script>
     (function() {
@@ -345,6 +346,7 @@
     let pendingAcceptId = null;
     let helperLat = null;
     let helperLng = null;
+    let cachedTasks = [];
 
     function enableHelperGPS(btn) {
       if (!navigator.geolocation) {
@@ -388,7 +390,7 @@
     }
 
     function renderTasks() {
-      let tasks = Tasks.getAll();
+      let tasks = cachedTasks.map(t => ({ ...t }));
       const search = document.getElementById('search-input').value.toLowerCase();
 
       // Pre-calculate distances if GPS is enabled
@@ -418,7 +420,7 @@
       }
 
       // Sort
-      if (currentSort === 'newest') tasks.sort((a,b) => b.id - a.id);
+      if (currentSort === 'newest') tasks.sort((a,b) => new Date(b.createdAt) - new Date(a.createdAt));
       else if (currentSort === 'urgent') tasks.sort((a,b) => (b.urgent?1:0) - (a.urgent?1:0));
       else if (currentSort === 'pay') tasks.sort((a,b) => parsePay(b.pay) - parsePay(a.pay));
 
@@ -432,13 +434,12 @@
       }
 
       list.innerHTML = tasks.map((t, i) => {
-        const initials = t.postedBy.split(' ').map(n=>n[0]).join('').slice(0,2);
+        const posterName = t.postedBy || 'Senior';
+        const initials = posterName.split(' ').map(n=>n[0]).join('').slice(0,2);
         const accepted = t.status !== 'open';
-        const myAccepted = t.acceptedById === user.id;
+        const myAccepted = String(t.acceptedById) === String(user.id);
         const timeAgo = getTimeAgo(t.createdAt);
-
-        const postedByUser = Users.findById ? Users.findById(t.postedById) : null;
-        const posterPhoto = postedByUser ? postedByUser.photo : null;
+        const posterPhoto = t.postedByPhoto || null;
 
         return `<div class="task-row fade-in" style="animation-delay:${i*0.05}s">
           <div class="task-row-header">
@@ -460,11 +461,11 @@
             <div style="display:flex;gap:1rem;flex-wrap:wrap;align-items:center;">
               <div class="poster-info">
                 ${posterPhoto
-                  ? `<img src="${posterPhoto}" alt="${t.postedBy}" style="width:32px;height:32px;border-radius:50%;object-fit:cover;border:2px solid var(--border);"/>`
+                  ? `<img src="${posterPhoto}" alt="${posterName}" style="width:32px;height:32px;border-radius:50%;object-fit:cover;border:2px solid var(--border);"/>`
                   : `<div class="poster-avatar">${initials}</div>`
                 }
                 <div>
-                  <span style="font-size:0.85rem;font-weight:600;">${t.postedBy}</span>
+                  <span style="font-size:0.85rem;font-weight:600;">${posterName}</span>
                   ${posterPhoto ? `<div style="font-size:0.72rem;color:var(--green);font-weight:600;">✓ Verified</div>` : ''}
                 </div>
               </div>
@@ -485,15 +486,16 @@
       }).join('');
     }
 
-    function getTimeAgo(iso) {
-      if (!iso) return 'recently';
-      const diff = Date.now() - new Date(iso).getTime();
-      const m = Math.floor(diff / 60000);
-      if (m < 1) return 'just now';
-      if (m < 60) return `${m}m ago`;
-      const h = Math.floor(m/60);
-      if (h < 24) return `${h}h ago`;
-      return `${Math.floor(h/24)}d ago`;
+    async function loadTasks() {
+      const list = document.getElementById('tasks-list');
+      document.getElementById('tasks-count').textContent = 'Loading tasks…';
+      try {
+        cachedTasks = await Tasks.getAll();
+        renderTasks();
+      } catch (err) {
+        document.getElementById('tasks-count').textContent = '0 tasks found';
+        list.innerHTML = `<div class="no-tasks"><p>Could not load tasks: ${err.message}</p></div>`;
+      }
     }
 
     function openAcceptModal(id) {
@@ -502,10 +504,11 @@
         return;
       }
       pendingAcceptId = id;
-      const task = Tasks.getAll().find(t => t.id === id);
-      const posterUser = Users.findById ? Users.findById(task.postedById) : null;
-      const posterPhoto = posterUser ? posterUser.photo : null;
-      const posterInitials = task.postedBy.split(' ').map(n=>n[0]).join('').toUpperCase().slice(0,2);
+      const task = cachedTasks.find(t => Number(t.id) === Number(id));
+      if (!task) return;
+      const posterName = task.postedBy || 'Senior';
+      const posterPhoto = task.postedByPhoto || null;
+      const posterInitials = posterName.split(' ').map(n=>n[0]).join('').toUpperCase().slice(0,2);
       document.getElementById('modal-task-info').innerHTML = `
         <div class="task-card" style="pointer-events:none;margin:0;">
           <span class="badge badge-blue">${task.category}</span>
@@ -516,28 +519,32 @@
           </div>
           <div style="display:flex;align-items:center;gap:8px;margin-top:0.6rem;">
             ${posterPhoto
-              ? `<img src="${posterPhoto}" alt="${task.postedBy}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;border:2px solid var(--border);"/>`
+              ? `<img src="${posterPhoto}" alt="${posterName}" style="width:28px;height:28px;border-radius:50%;object-fit:cover;border:2px solid var(--border);"/>`
               : `<div style="width:28px;height:28px;border-radius:50%;background:var(--blue-light);display:flex;align-items:center;justify-content:center;font-size:0.72rem;font-weight:700;color:var(--blue-dark);">${posterInitials}</div>`
             }
-            <span style="font-size:0.85rem;font-weight:600;">${task.postedBy}</span>
+            <span style="font-size:0.85rem;font-weight:600;">${posterName}</span>
             ${posterPhoto ? `<span style="font-size:0.75rem;color:var(--green);font-weight:700;">✓ Verified</span>` : ''}
           </div>
         </div>`;
       document.getElementById('accept-modal').classList.add('active');
     }
 
-    function confirmAccept() {
+    async function confirmAccept() {
       if (!pendingAcceptId) return;
-      Tasks.updateStatus(pendingAcceptId, 'accepted');
-      closeModal();
-      renderTasks();
+      try {
+        await Tasks.updateStatus(pendingAcceptId, 'accepted');
+        closeModal();
+        await loadTasks();
 
-      // Show quick toast
-      const toast = document.createElement('div');
-      toast.textContent = 'Task accepted! Go to My Helps to track it.';
-      toast.style.cssText = 'position:fixed;bottom:2rem;right:2rem;background:#27AE60;color:#fff;padding:1rem 1.5rem;border-radius:12px;font-weight:600;font-size:0.9rem;z-index:999;box-shadow:0 8px 24px rgba(39,174,96,0.3);animation:fadeIn 0.3s ease';
-      document.body.appendChild(toast);
-      setTimeout(() => toast.remove(), 3500);
+        // Show quick toast
+        const toast = document.createElement('div');
+        toast.textContent = 'Task accepted! Go to My Helps to track it.';
+        toast.style.cssText = 'position:fixed;bottom:2rem;right:2rem;background:#27AE60;color:#fff;padding:1rem 1.5rem;border-radius:12px;font-weight:600;font-size:0.9rem;z-index:999;box-shadow:0 8px 24px rgba(39,174,96,0.3);animation:fadeIn 0.3s ease';
+        document.body.appendChild(toast);
+        setTimeout(() => toast.remove(), 3500);
+      } catch (err) {
+        alert(err.message || 'Could not accept task');
+      }
     }
 
     function closeModal() {
@@ -545,7 +552,7 @@
       pendingAcceptId = null;
     }
 
-    renderTasks();
+    loadTasks();
   </script>
 </body>
 </html>

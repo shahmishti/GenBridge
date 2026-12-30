@@ -4,6 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Post a Task – GenBridge</title>
+  <link rel="icon" type="image/png" href="genbridge-logo.png" />
   <link rel="stylesheet" href="styles.css"/>
   <script>
     (function() {
@@ -594,14 +595,14 @@
       );
     }
 
-    function submitTask() {
+    async function submitTask() {
       const title = document.getElementById('task-title').value.trim();
       const desc = document.getElementById('task-desc').value.trim();
       const location = document.getElementById('task-location').value.trim();
       const pay = document.getElementById('task-pay').value.trim();
+      const err = document.getElementById('post-error');
 
       if (!title || !desc || !location || !pay) {
-        const err = document.getElementById('post-error');
         err.textContent = 'Please fill in all required fields (Title, Description, Location, Pay).';
         err.style.display = 'block';
         setTimeout(() => err.style.display = 'none', 4000);
@@ -610,16 +611,41 @@
 
       const lat = document.getElementById('task-lat').value || null;
       const lng = document.getElementById('task-lng').value || null;
+      let preferredHelper = null;
+      try {
+        const saved = localStorage.getItem('gb_preferred_helper');
+        if (saved) preferredHelper = JSON.parse(saved);
+      } catch (e) {}
 
-      Tasks.add({
-        title, description: desc, category: selectedCategory,
-        location, lat, lng, pay, urgent: isUrgent,
-        postedBy: user.name, postedById: user.id,
-        date: document.getElementById('task-date').value,
-        time: document.getElementById('task-time').value
-      });
+      const btn = document.getElementById('post-btn');
+      const origText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Posting…';
 
-      document.getElementById('success-modal').classList.add('active');
+      try {
+        await Tasks.add({
+          title,
+          description: desc,
+          category: selectedCategory,
+          location,
+          lat,
+          lng,
+          pay,
+          urgent: isUrgent,
+          preferred_date: document.getElementById('task-date').value,
+          preferred_time: document.getElementById('task-time').value,
+          preferred_helper_id: preferredHelper ? preferredHelper.id : null,
+          preferred_helper_name: preferredHelper ? preferredHelper.name : null
+        });
+        document.getElementById('success-modal').classList.add('active');
+      } catch (e) {
+        err.textContent = e.message || 'Failed to post task. Please try again.';
+        err.style.display = 'block';
+        setTimeout(() => err.style.display = 'none', 4500);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
     }
 
     function postAnother() {

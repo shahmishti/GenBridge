@@ -83,6 +83,17 @@ a {
   font-size: 1.2rem;
 }
 
+.navbar-logo-img {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  background: #ffffff;
+  border-radius: 10px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
 .navbar-links {
   display: flex;
   align-items: center;

@@ -13,83 +13,145 @@ function toggleTheme() {
   const icon = document.getElementById('global-theme-icon') || document.getElementById('theme-icon');
   if (icon) icon.innerHTML = newTheme === 'dark' ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>' : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>';
 }
+const API_BASE = (window.location.protocol === 'file:' ||
+  ((window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') &&
+   window.location.port && window.location.port !== '3000'))
+  ? 'http://localhost:3000/api'
+  : '/api';
+
+async function apiFetch(endpoint, options = {}) {
+  const token = Auth.getToken();
+  const headers = { ...(options.headers || {}) };
+  if (options.body && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  const res = await fetch(`${API_BASE}${endpoint}`, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && !window.location.pathname.endsWith('index.html') && window.location.pathname !== '/') {
+      Auth.logout();
+    }
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
 const Auth = {
+  getToken() { return localStorage.getItem('gb_token'); },
   getUser() { const u = localStorage.getItem('gb_user'); return u ? JSON.parse(u) : null; },
   setUser(user) { localStorage.setItem('gb_user', JSON.stringify(user)); },
-  logout() { localStorage.removeItem('gb_user'); window.location.href = 'index.html'; },
-  requireAuth() { const user = this.getUser(); if (!user) { window.location.href = 'index.html'; return null; } return user; }
+  setSession(user, token) {
+    if (token) localStorage.setItem('gb_token', token);
+    if (user) localStorage.setItem('gb_user', JSON.stringify(user));
+  },
+  logout() {
+    localStorage.removeItem('gb_user');
+    localStorage.removeItem('gb_token');
+    window.location.href = 'index.html';
+  },
+  requireAuth() {
+    const user = this.getUser();
+    const token = this.getToken();
+    if (!user || !token) {
+      localStorage.removeItem('gb_user');
+      localStorage.removeItem('gb_token');
+      window.location.href = 'index.html';
+      return null;
+    }
+    return user;
+  },
+  async signup(payload) {
+    const data = await apiFetch('/signup', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    this.setSession(data.user, data.token);
+    return data.user;
+  },
+  async signin(email, password) {
+    const data = await apiFetch('/signin', {
+      method: 'POST',
+      body: JSON.stringify({ email, password })
+    });
+    this.setSession(data.user, data.token);
+    return data.user;
+  },
+  async signinPhone(phone, otp) {
+    const data = await apiFetch('/signin-phone', {
+      method: 'POST',
+      body: JSON.stringify({ phone, otp })
+    });
+    this.setSession(data.user, data.token);
+    return data.user;
+  },
+  async refreshUser() {
+    const user = await apiFetch('/users/me');
+    this.setUser(user);
+    return user;
+  }
 };
 
 const Tasks = {
-  getAll() { const t = localStorage.getItem('gb_tasks'); return t ? JSON.parse(t) : []; },
-  add(task) {
-    const tasks = this.getAll();
-    task.id = Date.now();
-    task.createdAt = new Date().toISOString();
-    task.status = 'open';
-    tasks.unshift(task);
-    localStorage.setItem('gb_tasks', JSON.stringify(tasks));
-    return task;
+  async getAll(status) {
+    const query = status ? `?status=${encodeURIComponent(status)}` : '';
+    return apiFetch(`/tasks${query}`);
   },
-  updateStatus(id, status) {
-    const tasks = this.getAll();
-    const idx = tasks.findIndex(t => Number(t.id) === Number(id));
-    if (idx !== -1) {
-      tasks[idx].status = status;
-      if (status === 'accepted') {
-        const user = Auth.getUser();
-        tasks[idx].acceptedBy = user ? user.name : 'Unknown Helper';
-        tasks[idx].acceptedById = user ? user.id : null;
-        tasks[idx].acceptedByPhoto = user ? (user.photo || null) : null;
-      }
-      localStorage.setItem('gb_tasks', JSON.stringify(tasks));
-    }
+  async getMine() {
+    return apiFetch('/tasks/mine');
   },
-  getByUser(userId) {
-    return this.getAll().filter(t => String(t.postedById) === String(userId));
+  async getAccepted() {
+    return apiFetch('/tasks/accepted');
   },
-  delete(id) {
-    let tasks = this.getAll();
-    tasks = tasks.filter(t => Number(t.id) !== Number(id));
-    localStorage.setItem('gb_tasks', JSON.stringify(tasks));
+  async add(task) {
+    return apiFetch('/tasks', {
+      method: 'POST',
+      body: JSON.stringify(task)
+    });
+  },
+  async updateStatus(id, status) {
+    return apiFetch(`/tasks/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status })
+    });
+  },
+  async delete(id) {
+    return apiFetch(`/tasks/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    });
   }
 };
 
 const Users = {
-  getAll() { const u = localStorage.getItem('gb_users'); return u ? JSON.parse(u) : []; },
-  add(user) {
-    const users = this.getAll();
-    user.id = 'user_' + Date.now();
-    users.push(user);
-    localStorage.setItem('gb_users', JSON.stringify(users));
-    return user;
+  async getHelpers() {
+    return apiFetch('/users/helpers');
   },
-  findByEmail(email) { return this.getAll().find(u => u.email.toLowerCase() === email.toLowerCase()); },
-  findByPhone(phone) { return this.getAll().find(u => u.phone === phone); },
-  findById(id) { return this.getAll().find(u => String(u.id) === String(id)); }
+  async findById(id) {
+    return apiFetch(`/users/${encodeURIComponent(id)}`);
+  }
 };
 
 const Reviews = {
-  getAll() { const r = localStorage.getItem('gb_reviews'); return r ? JSON.parse(r) : []; },
-  add(review) {
-    const reviews = this.getAll();
-    review.id = Date.now();
-    review.createdAt = new Date().toISOString();
-    reviews.unshift(review);
-    localStorage.setItem('gb_reviews', JSON.stringify(reviews));
-    return review;
+  async getAll() {
+    return apiFetch('/reviews');
   },
-  getForTask(taskId) { return this.getAll().filter(r => Number(r.taskId) === Number(taskId)); },
-  hasReviewed(taskId, reviewerId) {
-    return this.getAll().some(r => Number(r.taskId) === Number(taskId) && String(r.reviewerId) === String(reviewerId));
+  async getForUser(userId) {
+    return apiFetch(`/reviews/user/${encodeURIComponent(userId)}`);
   },
-  getAverageForUser(userId) {
-    const revs = this.getAll().filter(r => String(r.revieweeId) === String(userId));
-    if (!revs.length) return null;
-    return (revs.reduce((s, r) => s + r.rating, 0) / revs.length).toFixed(1);
+  async getByReviewer(userId) {
+    return apiFetch(`/reviews/by/${encodeURIComponent(userId)}`);
   },
-  getForUser(userId) { return this.getAll().filter(r => String(r.revieweeId) === String(userId)); },
-  getByReviewer(userId) { return this.getAll().filter(r => String(r.reviewerId) === String(userId)); }
+  async getAverageForUser(userId) {
+    return apiFetch(`/reviews/avg/${encodeURIComponent(userId)}`);
+  },
+  async add(review) {
+    return apiFetch('/reviews', {
+      method: 'POST',
+      body: JSON.stringify(review)
+    });
+  }
 };
 
 // ============ Language / i18n System ============
@@ -489,7 +551,18 @@ function langSwitcherHTML() {
 // --- Render Navbar with photo and language switcher ---
 function renderNavbar(activePage = '') {
   const user = Auth.getUser();
-  const avgRating = user ? Reviews.getAverageForUser(user.id) : null;
+
+  if (user && Auth.getToken()) {
+    Reviews.getAverageForUser(user.id)
+      .then(data => {
+        const badge = document.getElementById('nav-avg-rating');
+        if (badge && data && data.avg) {
+          badge.textContent = `★ ${data.avg}`;
+          badge.style.display = 'inline';
+        }
+      })
+      .catch(() => {});
+  }
 
   const navLinks = user ? (
     user.role === 'seeker' ? `
@@ -510,9 +583,8 @@ function renderNavbar(activePage = '') {
       <div class="user-badge" style="display:flex;align-items:center;gap:8px;background:var(--blue-light);padding:5px 14px 5px 5px;border-radius:50px;">
         ${avatarHTML(user.name, user.photo || null, 30, '0.75rem')}
         <span style="font-weight:600;font-size:0.9rem;color:var(--blue-dark);">${user.name.split(' ')[0]}</span>
-        ${avgRating ? `<span style="font-size:0.8rem;color:#f59e0b;font-weight:700;">${avgRating}</span>` : ''}
+        <span id="nav-avg-rating" style="display:none;font-size:0.8rem;color:#f59e0b;font-weight:700;"></span>
         ${user.photo ? `<span style="font-size:0.75rem;color:var(--green);font-weight:700;">✓</span>` : ''}
-        ${user.gender ? `<span style="font-size:0.75rem;color:var(--text-muted);">${user.gender === 'male' ? '' : user.gender === 'female' ? '' : ''}</span>` : ''}
       </div>
       ${langSwitcherHTML()}
       <button class="btn btn-outline" onclick="Auth.logout()" style="padding:0.45rem 1rem;font-size:0.85rem;">${t('nav_signout')}</button>
@@ -522,7 +594,8 @@ function renderNavbar(activePage = '') {
   return `
     <nav class="navbar">
       <a href="${user ? 'dashboard.html' : 'index.html'}" class="navbar-logo">
-        <div class="logo-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color:#fff;"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg></div>GenBridge
+        <img src="genbridge-logo.png" alt="GenBridge Logo" class="navbar-logo-img" />
+        <span>GenBridge</span>
       </a>
       <ul class="navbar-links">${navLinks}</ul>
       ${userSection}
@@ -530,16 +603,7 @@ function renderNavbar(activePage = '') {
 }
 
 function seedDemoTasks() {
-  if (Tasks.getAll().length === 0) {
-    const demos = [
-      { title: 'Help with grocery shopping', description: 'Need help buying groceries from the nearby market. I have a list ready.', category: 'Shopping', location: 'Andheri West, Mumbai', pay: '₹200', postedBy: 'Savita Sharma', postedById: 'demo_1', urgent: false },
-      { title: 'Tech help – video call setup', description: 'Need someone to help me set up WhatsApp video calling on my new phone.', category: 'Tech Help', location: 'Bandra, Mumbai', pay: '₹150', postedBy: 'Ramesh Mehta', postedById: 'demo_2', urgent: true },
-      { title: 'Prescription pickup from pharmacy', description: 'Doctor prescribed medicines need to be picked up from pharmacy. Will provide address.', category: 'Errands', location: 'Dadar, Mumbai', pay: '₹100', postedBy: 'Sunita Patel', postedById: 'demo_3', urgent: true },
-      { title: 'Gardening assistance', description: 'Need help with watering plants and light gardening in the building compound.', category: 'Household', location: 'Powai, Mumbai', pay: '₹300', postedBy: 'Govind Nair', postedById: 'demo_4', urgent: false },
-      { title: 'Read newspaper aloud', description: 'My eyesight is weak. Need someone to read the newspaper to me for an hour.', category: 'Companionship', location: 'Mulund, Mumbai', pay: '₹120', postedBy: 'Leela Rao', postedById: 'demo_5', urgent: false },
-    ];
-    demos.forEach(t => Tasks.add(t));
-  }
+  // Tasks are now persisted on the backend API
 }
 
 function getTimeAgo(iso) {

@@ -4,6 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Reviews – GenBridge</title>
+  <link rel="icon" type="image/png" href="genbridge-logo.png" />
   <link rel="stylesheet" href="styles.css"/>
   <script>
     (function() {
@@ -301,7 +302,15 @@
     document.getElementById('navbar-mount').innerHTML = renderNavbar('reviews');
 
     let activeRevTab = 'received';
+    let cachedReceived = [];
+    let cachedGiven = [];
+    let cachedAll = [];
+    let cachedCompletedTasks = [];
     const starLabels = ['','😞 Poor','😐 Fair','🙂 Good','😊 Very Good','🤩 Excellent!'];
+
+    function hasReviewedTask(taskId) {
+      return cachedGiven.some(r => Number(r.taskId) === Number(taskId));
+    }
 
     // --- Build rating profile ---
     function buildProfile() {
@@ -317,7 +326,7 @@
       document.getElementById('rp-name').textContent = user.name;
       document.getElementById('rp-role').textContent = user.role === 'seeker' ? 'Seeking Help' : 'Helper';
 
-      const myReviews = Reviews.getForUser(user.id);
+      const myReviews = cachedReceived;
       const total = myReviews.length;
 
       if (total === 0) {
@@ -328,7 +337,7 @@
         return;
       }
 
-      const avg = (myReviews.reduce((s,r)=>s+r.rating,0)/total).toFixed(1);
+      const avg = (myReviews.reduce((s,r)=>s+Number(r.rating),0)/total).toFixed(1);
       document.getElementById('rp-avg').textContent = avg;
       document.getElementById('rp-count').textContent = `Based on ${total} review${total!==1?'s':''}`;
 
@@ -340,7 +349,7 @@
       // Distribution bars
       let barsHtml = '';
       for(let s=5;s>=1;s--) {
-        const count = myReviews.filter(r=>r.rating===s).length;
+        const count = myReviews.filter(r=>Number(r.rating)===s).length;
         const pct = total > 0 ? Math.round((count/total)*100) : 0;
         barsHtml += `
           <div class="rating-bar-row">
@@ -364,23 +373,22 @@
     function renderReviews() {
       const main = document.getElementById('reviews-main');
       let reviews;
-      if (activeRevTab === 'received') reviews = Reviews.getForUser(user.id);
-      else if (activeRevTab === 'given') reviews = Reviews.getByReviewer(user.id);
-      else reviews = Reviews.getAll();
+      if (activeRevTab === 'received') reviews = cachedReceived;
+      else if (activeRevTab === 'given') reviews = cachedGiven;
+      else reviews = cachedAll;
 
       // CTA to write review
-      const completedTasks = Tasks.getAll().filter(t =>
-        t.status === 'completed' &&
-        (String(t.postedById) === String(user.id) || String(t.acceptedById) === String(user.id)) &&
-        !Reviews.hasReviewed(t.id, user.id)
-      );
+      const awaitingTasks = cachedCompletedTasks.filter(t => {
+        const revieweeId = String(t.postedById) === String(user.id) ? t.acceptedById : t.postedById;
+        return revieweeId && !hasReviewedTask(t.id);
+      });
 
       let ctaHtml = '';
-      if (completedTasks.length > 0 && activeRevTab !== 'all') {
+      if (awaitingTasks.length > 0 && activeRevTab !== 'all') {
         ctaHtml = `
           <div class="write-review-cta fade-in">
             <div style="font-size:2rem;margin-bottom:0.5rem;"></div>
-            <h3>You have ${completedTasks.length} task${completedTasks.length!==1?'s':''} awaiting review</h3>
+            <h3>You have ${awaitingTasks.length} task${awaitingTasks.length!==1?'s':''} awaiting review</h3>
             <p>Share your experience to help build trust in the community</p>
             <button class="btn btn-primary" onclick="openWriteModal()">Write a Review →</button>
           </div>`;
@@ -397,23 +405,23 @@
       }
 
       const cards = reviews.map((r, i) => {
-        const initials = r.reviewerName.split(' ').map(n=>n[0]).join('').toUpperCase().slice(0,2);
-        const reviewerUser = Users.findById ? Users.findById(r.reviewerId) : null;
-        const reviewerPhoto = reviewerUser ? reviewerUser.photo : null;
+        const rName = r.reviewerName || 'User';
+        const initials = rName.split(' ').map(n=>n[0]).join('').toUpperCase().slice(0,2);
+        const reviewerPhoto = r.reviewerPhoto || null;
         let starsHtml = '';
-        for(let s=1;s<=5;s++) starsHtml += `<span style="color:${s<=r.rating?'#f59e0b':'#d1d5db'};">★</span>`;
+        for(let s=1;s<=5;s++) starsHtml += `<span style="color:${s<=Number(r.rating)?'#f59e0b':'#d1d5db'};">★</span>`;
 
         return `
           <div class="review-card fade-in" style="animation-delay:${i*0.05}s">
             <div class="review-header">
               <div class="reviewer-info">
                 ${reviewerPhoto
-                  ? `<img src="${reviewerPhoto}" alt="${r.reviewerName}" style="width:40px;height:40px;border-radius:50%;object-fit:cover;border:2px solid var(--border);flex-shrink:0;"/>`
+                  ? `<img src="${reviewerPhoto}" alt="${rName}" style="width:40px;height:40px;border-radius:50%;object-fit:cover;border:2px solid var(--border);flex-shrink:0;"/>`
                   : `<div class="reviewer-avatar">${initials}</div>`
                 }
                 <div>
-                  <div class="reviewer-name">${r.reviewerName} ${reviewerPhoto ? '<span style="font-size:0.72rem;color:var(--green);font-weight:700;">✓</span>' : ''}</div>
-                  <div class="reviewer-meta">${getTimeAgo(r.createdAt)}${activeRevTab==='all'?` → <strong>${r.revieweeName}</strong>`:''}</div>
+                  <div class="reviewer-name">${rName} ${reviewerPhoto ? '<span style="font-size:0.72rem;color:var(--green);font-weight:700;">✓</span>' : ''}</div>
+                  <div class="reviewer-meta">${getTimeAgo(r.createdAt)}${activeRevTab==='all'?` → <strong>${r.revieweeName || 'User'}</strong>`:''}</div>
                 </div>
               </div>
               <div class="review-stars">${starsHtml}</div>
@@ -428,15 +436,14 @@
 
     // --- Write review modal ---
     function openWriteModal() {
-      const completedTasks = Tasks.getAll().filter(t =>
-        t.status === 'completed' &&
-        (String(t.postedById) === String(user.id) || String(t.acceptedById) === String(user.id)) &&
-        !Reviews.hasReviewed(t.id, user.id)
-      );
+      const awaitingTasks = cachedCompletedTasks.filter(t => {
+        const revieweeId = String(t.postedById) === String(user.id) ? t.acceptedById : t.postedById;
+        return revieweeId && !hasReviewedTask(t.id);
+      });
 
       const sel = document.getElementById('wr-task-select');
       sel.innerHTML = '<option value="">-- Choose a task --</option>' +
-        completedTasks.map(t => `<option value="${t.id}">${t.title} (${t.postedBy})</option>`).join('');
+        awaitingTasks.map(t => `<option value="${t.id}">${t.title} (${t.postedBy})</option>`).join('');
 
       document.getElementById('wr-star-input').value = '0';
       document.getElementById('wr-comment').value = '';
@@ -460,7 +467,7 @@
       document.getElementById('wr-star-label').textContent = starLabels[val] || '';
     }
 
-    function submitWriteReview() {
+    async function submitWriteReview() {
       const taskId = document.getElementById('wr-task-select').value;
       const rating = Number(document.getElementById('wr-star-input').value);
       const comment = document.getElementById('wr-comment').value.trim();
@@ -469,40 +476,64 @@
       if (!taskId) { err.textContent = 'Please select a task.'; err.style.display='block'; return; }
       if (!rating) { err.textContent = 'Please select a star rating.'; err.style.display='block'; return; }
 
-      const task = Tasks.getAll().find(t => Number(t.id) === Number(taskId));
+      const task = cachedCompletedTasks.find(t => Number(t.id) === Number(taskId));
       if (!task) return;
 
-      // Determine who is being reviewed
       const revieweeId = String(task.postedById) === String(user.id)
         ? task.acceptedById : task.postedById;
-      const revieweeName = String(task.postedById) === String(user.id)
-        ? (task.acceptedBy || 'Helper') : task.postedBy;
 
-      Reviews.add({
-        taskId: Number(taskId),
-        taskTitle: task.title,
-        reviewerId: user.id,
-        reviewerName: user.name,
-        revieweeId,
-        revieweeName,
-        rating,
-        comment
-      });
+      try {
+        await Reviews.add({
+          task_id: Number(taskId),
+          reviewee_id: revieweeId,
+          rating,
+          comment
+        });
+        closeWriteModal();
+        await loadAll();
 
-      closeWriteModal();
-      buildProfile();
-      renderReviews();
+        const toast = document.createElement('div');
+        toast.textContent = 'Review submitted! Thank you.';
+        toast.style.cssText = 'position:fixed;bottom:2rem;right:2rem;background:#f59e0b;color:#fff;padding:1rem 1.5rem;border-radius:12px;font-weight:600;font-size:0.9rem;z-index:999;box-shadow:0 8px 24px rgba(245,158,11,0.35);animation:fadeIn 0.3s ease';
+        document.body.appendChild(toast);
+        setTimeout(() => toast.remove(), 3000);
+      } catch (e) {
+        err.textContent = e.message || 'Could not submit review.';
+        err.style.display = 'block';
+      }
+    }
 
-      const toast = document.createElement('div');
-      toast.textContent = 'Review submitted! Thank you.';
-      toast.style.cssText = 'position:fixed;bottom:2rem;right:2rem;background:#f59e0b;color:#fff;padding:1rem 1.5rem;border-radius:12px;font-weight:600;font-size:0.9rem;z-index:999;box-shadow:0 8px 24px rgba(245,158,11,0.35);animation:fadeIn 0.3s ease';
-      document.body.appendChild(toast);
-      setTimeout(() => toast.remove(), 3000);
+    async function loadAll() {
+      const main = document.getElementById('reviews-main');
+      main.innerHTML = `<div class="reviews-empty"><p>Loading reviews…</p></div>`;
+      try {
+        const [received, given, all, mine, accepted] = await Promise.all([
+          Reviews.getForUser(user.id),
+          Reviews.getByReviewer(user.id),
+          Reviews.getAll(),
+          Tasks.getMine(),
+          Tasks.getAccepted()
+        ]);
+        cachedReceived = received || [];
+        cachedGiven = given || [];
+        cachedAll = all || [];
+
+        const map = new Map();
+        [...(mine || []), ...(accepted || [])].forEach(t => {
+          if (t.status === 'completed') map.set(Number(t.id), t);
+        });
+        cachedCompletedTasks = Array.from(map.values());
+
+        buildProfile();
+        renderReviews();
+      } catch (err) {
+        main.innerHTML = `<div class="reviews-empty"><p>Could not load reviews: ${err.message}</p></div>`;
+      }
     }
 
     // Init
     buildProfile();
-    renderReviews();
+    loadAll();
   </script>
 </body>
 </html>

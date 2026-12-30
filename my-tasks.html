@@ -4,6 +4,7 @@
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>My Tasks – GenBridge</title>
+  <link rel="icon" type="image/png" href="genbridge-logo.png" />
   <link rel="stylesheet" href="styles.css"/>
   <script>
     (function() {
@@ -251,6 +252,8 @@
     // Setup page for role
     let activeStatus = 'all';
     let pendingCompleteId = null;
+    let cachedTasks = [];
+    let cachedGivenReviews = [];
 
     if (user.role === 'seeker') {
       document.getElementById('page-title').textContent = 'My Posted Tasks';
@@ -260,13 +263,8 @@
       document.getElementById('page-subtitle').textContent = 'Tasks you\'ve accepted and helped with';
     }
 
-    function getUserTasks() {
-      if (user.role === 'seeker') {
-        // FIX: use string comparison to avoid type mismatch
-        return Tasks.getAll().filter(t => String(t.postedById) === String(user.id));
-      } else {
-        return Tasks.getAll().filter(t => String(t.acceptedById) === String(user.id));
-      }
+    function hasReviewedTask(taskId) {
+      return cachedGivenReviews.some(r => Number(r.taskId) === Number(taskId));
     }
 
     function renderSummary(tasks) {
@@ -302,10 +300,10 @@
     }
 
     function render() {
-      let tasks = getUserTasks();
+      let tasks = cachedTasks;
       if (activeStatus !== 'all') tasks = tasks.filter(t => t.status === activeStatus);
 
-      renderSummary(getUserTasks());
+      renderSummary(cachedTasks);
 
       const container = document.getElementById('tasks-container');
 
@@ -328,9 +326,13 @@
       const ribbonClass = { open: 'ribbon-open', accepted: 'ribbon-accepted', completed: 'ribbon-completed' };
       const ribbonLabel = { open: '⬤ Open', accepted: '⬤ In Progress', completed: '⬤ Done' };
 
-      container.innerHTML = `<div class="tasks-grid">` + tasks.map((t, i) => `
+      container.innerHTML = `<div class="tasks-grid">` + tasks.map((t, i) => {
+        const displayDate = t.preferredDate || t.date;
+        const revieweeId = String(t.postedById) === String(user.id) ? t.acceptedById : t.postedById;
+        const revieweeName = String(t.postedById) === String(user.id) ? (t.acceptedBy || 'Helper') : t.postedBy;
+        return `
         <div class="task-card-full fade-in" style="animation-delay:${i*0.05}s">
-          <div class="status-ribbon ${ribbonClass[t.status]}">${ribbonLabel[t.status]}</div>
+          <div class="status-ribbon ${ribbonClass[t.status] || 'ribbon-open'}">${ribbonLabel[t.status] || t.status}</div>
           <span class="badge badge-blue" style="margin-bottom:0.6rem;display:inline-block;">${t.category}</span>
           ${t.urgent ? '<span class="badge badge-orange" style="margin-left:4px;">Urgent</span>' : ''}
           <h3 class="translate-text">${t.title}</h3>
@@ -339,7 +341,7 @@
             <span>${t.lat && t.lng ? `<a href="https://www.google.com/maps?q=${t.lat},${t.lng}" target="_blank" title="View Map" style="color:var(--blue);text-decoration:none;font-weight:600;">📍 ${t.location}</a>` : t.location}</span>
             <span>${t.pay}</span>
           </div>
-          ${t.date ? `<span>📅 ${t.date}</span>` : ''}
+          ${displayDate ? `<span>📅 ${displayDate}</span>` : ''}
 
           ${t.status === 'accepted' && t.acceptedBy ? `
             <div class="divider"></div>
@@ -356,7 +358,8 @@
           <div class="divider"></div>
           <div class="task-actions">
             ${user.role === 'seeker' && t.status === 'accepted'
-              ? `<button class="btn btn-green" onclick="openCompleteModal(${t.id})" style="font-size:0.85rem;padding:0.5rem 1rem;">Mark Complete</button>`
+              ? `<button class="btn btn-green" onclick="openCompleteModal(${t.id})" style="font-size:0.85rem;padding:0.5rem 1rem;">Mark Complete</button>
+                 <a href="track.html?taskId=${t.id}" class="btn btn-outline" style="font-size:0.85rem;padding:0.5rem 1rem;">Track Helper</a>`
               : ''
             }
             ${user.role === 'helper' && t.status === 'accepted'
@@ -373,15 +376,32 @@
             }
             ${t.status === 'completed'
               ? `<span class="accepted-by" style="background:#e8f7ee;"><span></span> Task completed!</span>
-                 ${!Reviews.hasReviewed(t.id, user.id)
-                   ? `<button class="btn btn-outline" onclick="openReviewModal(${t.id},'${t.title.replace(/'/g,"\\'")}','${(t.acceptedBy||t.postedBy).replace(/'/g,"\\'")}','${t.acceptedById||t.postedById}')" style="font-size:0.85rem;padding:0.5rem 1rem;">Leave Review</button>`
-                   : `<span class="badge badge-green" style="padding:0.45rem 0.9rem;">Reviewed</span>`
+                 ${revieweeId ? (!hasReviewedTask(t.id)
+                   ? `<button class="btn btn-outline" onclick="openReviewModal(${t.id},'${t.title.replace(/'/g,"\\'")}','${(revieweeName||'User').replace(/'/g,"\\'")}','${revieweeId}')" style="font-size:0.85rem;padding:0.5rem 1rem;">Leave Review</button>`
+                   : `<span class="badge badge-green" style="padding:0.45rem 0.9rem;">Reviewed</span>`) : ''
                  }`
               : ''
             }
           </div>
         </div>
-      `).join('') + '</div>';
+      `;
+      }).join('') + '</div>';
+    }
+
+    async function loadData() {
+      const container = document.getElementById('tasks-container');
+      container.innerHTML = `<div class="empty-hero"><p>Loading tasks…</p></div>`;
+      try {
+        const [tasks, givenReviews] = await Promise.all([
+          user.role === 'seeker' ? Tasks.getMine() : Tasks.getAccepted(),
+          Reviews.getByReviewer(user.id)
+        ]);
+        cachedTasks = tasks || [];
+        cachedGivenReviews = givenReviews || [];
+        render();
+      } catch (err) {
+        container.innerHTML = `<div class="empty-hero"><p>Failed to load tasks: ${err.message}</p></div>`;
+      }
     }
 
     function openCompleteModal(id) {
@@ -389,11 +409,15 @@
       document.getElementById('complete-modal').classList.add('active');
     }
 
-    function confirmComplete() {
+    async function confirmComplete() {
       if (!pendingCompleteId) return;
-      Tasks.updateStatus(pendingCompleteId, 'completed');
-      closeCompleteModal();
-      render();
+      try {
+        await Tasks.updateStatus(pendingCompleteId, 'completed');
+        closeCompleteModal();
+        await loadData();
+      } catch (err) {
+        alert(err.message || 'Could not update task');
+      }
     }
 
     function closeCompleteModal() {
@@ -401,15 +425,19 @@
       pendingCompleteId = null;
     }
 
-    function deleteTask(id) {
+    async function deleteTask(id) {
       if (confirm('Are you sure you want to delete this task?')) {
-        Tasks.delete(id);
-        render();
-        const toast = document.createElement('div');
-        toast.textContent = 'Task deleted successfully.';
-        toast.style.cssText = 'position:fixed;bottom:2rem;right:2rem;background:#ef4444;color:#fff;padding:1rem 1.5rem;border-radius:12px;font-weight:600;font-size:0.9rem;z-index:999;box-shadow:0 8px 24px rgba(239,68,68,0.35);animation:fadeIn 0.3s ease';
-        document.body.appendChild(toast);
-        setTimeout(() => toast.remove(), 3000);
+        try {
+          await Tasks.delete(id);
+          await loadData();
+          const toast = document.createElement('div');
+          toast.textContent = 'Task deleted successfully.';
+          toast.style.cssText = 'position:fixed;bottom:2rem;right:2rem;background:#ef4444;color:#fff;padding:1rem 1.5rem;border-radius:12px;font-weight:600;font-size:0.9rem;z-index:999;box-shadow:0 8px 24px rgba(239,68,68,0.35);animation:fadeIn 0.3s ease';
+          document.body.appendChild(toast);
+          setTimeout(() => toast.remove(), 3000);
+        } catch (err) {
+          alert(err.message || 'Could not delete task');
+        }
       }
     }
 
@@ -438,32 +466,33 @@
       document.getElementById('star-label').textContent = starLabels[val] || '';
     }
 
-    function submitReview() {
+    async function submitReview() {
       const rating = Number(document.getElementById('star-input').value);
+      const err = document.getElementById('review-error');
       if (!rating) {
-        const err = document.getElementById('review-error');
         err.textContent = 'Please select a star rating.';
         err.style.display = 'block';
         return;
       }
       const comment = document.getElementById('review-comment').value.trim();
-      Reviews.add({
-        taskId: pendingReview.taskId,
-        taskTitle: pendingReview.taskTitle,
-        reviewerId: user.id,
-        reviewerName: user.name,
-        revieweeId: pendingReview.revieweeId,
-        revieweeName: pendingReview.revieweeName,
-        rating,
-        comment
-      });
-      closeReviewModal();
-      render();
-      const toast = document.createElement('div');
-      toast.textContent = 'Review submitted! Thank you.';
-      toast.style.cssText = 'position:fixed;bottom:2rem;right:2rem;background:#f59e0b;color:#fff;padding:1rem 1.5rem;border-radius:12px;font-weight:600;font-size:0.9rem;z-index:999;box-shadow:0 8px 24px rgba(245,158,11,0.35);animation:fadeIn 0.3s ease';
-      document.body.appendChild(toast);
-      setTimeout(() => toast.remove(), 3000);
+      try {
+        await Reviews.add({
+          task_id: pendingReview.taskId,
+          reviewee_id: pendingReview.revieweeId,
+          rating,
+          comment
+        });
+        closeReviewModal();
+        await loadData();
+        const toast = document.createElement('div');
+        toast.textContent = 'Review submitted! Thank you.';
+        toast.style.cssText = 'position:fixed;bottom:2rem;right:2rem;background:#f59e0b;color:#fff;padding:1rem 1.5rem;border-radius:12px;font-weight:600;font-size:0.9rem;z-index:999;box-shadow:0 8px 24px rgba(245,158,11,0.35);animation:fadeIn 0.3s ease';
+        document.body.appendChild(toast);
+        setTimeout(() => toast.remove(), 3000);
+      } catch (e) {
+        err.textContent = e.message || 'Could not submit review.';
+        err.style.display = 'block';
+      }
     }
 
     function closeReviewModal() {
@@ -472,7 +501,7 @@
     }
 
     renderTabs();
-    render();
+    loadData();
   </script>
 </body>
 </html>

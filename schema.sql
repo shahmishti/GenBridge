@@ -2,10 +2,11 @@
 -- PostgreSQL DDL for users, tasks, and reviews tables
 
 -- ===== USERS TABLE =====
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
   id SERIAL PRIMARY KEY,
   name TEXT NOT NULL,
   email TEXT UNIQUE NOT NULL,
+  phone TEXT,
   password TEXT NOT NULL,
   role TEXT CHECK (role IN ('seeker', 'helper')),
   govt_id TEXT,
@@ -14,16 +15,19 @@ CREATE TABLE users (
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX idx_users_email ON users(email);
-CREATE INDEX idx_users_role ON users(role);
+CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone);
+CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
 
 -- ===== TASKS TABLE =====
-CREATE TABLE tasks (
+CREATE TABLE IF NOT EXISTS tasks (
   id SERIAL PRIMARY KEY,
   title TEXT NOT NULL,
   description TEXT,
   category TEXT,
   location TEXT,
+  lat DOUBLE PRECISION,
+  lng DOUBLE PRECISION,
   pay TEXT,
   preferred_date TEXT,
   preferred_time TEXT,
@@ -34,16 +38,18 @@ CREATE TABLE tasks (
   accepted_by_id INT REFERENCES users(id) ON DELETE SET NULL,
   accepted_by TEXT,
   accepted_by_photo TEXT,
+  preferred_helper_id INT REFERENCES users(id) ON DELETE SET NULL,
+  preferred_helper_name TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX idx_tasks_status ON tasks(status);
-CREATE INDEX idx_tasks_posted_by_id ON tasks(posted_by_id);
-CREATE INDEX idx_tasks_accepted_by_id ON tasks(accepted_by_id);
-CREATE INDEX idx_tasks_created_at ON tasks(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
+CREATE INDEX IF NOT EXISTS idx_tasks_posted_by_id ON tasks(posted_by_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_accepted_by_id ON tasks(accepted_by_id);
+CREATE INDEX IF NOT EXISTS idx_tasks_created_at ON tasks(created_at DESC);
 
 -- ===== REVIEWS TABLE =====
-CREATE TABLE reviews (
+CREATE TABLE IF NOT EXISTS reviews (
   id SERIAL PRIMARY KEY,
   task_id INT REFERENCES tasks(id) ON DELETE CASCADE,
   reviewer_id INT REFERENCES users(id) ON DELETE CASCADE,
@@ -54,7 +60,7 @@ CREATE TABLE reviews (
   UNIQUE(task_id, reviewer_id)
 );
 
-CREATE INDEX idx_reviews_reviewee_id ON reviews(reviewee_id);
-CREATE INDEX idx_reviews_reviewer_id ON reviews(reviewer_id);
-CREATE INDEX idx_reviews_task_id ON reviews(task_id);
-CREATE INDEX idx_reviews_created_at ON reviews(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reviews_reviewee_id ON reviews(reviewee_id);
+CREATE INDEX IF NOT EXISTS idx_reviews_reviewer_id ON reviews(reviewer_id);
+CREATE INDEX IF NOT EXISTS idx_reviews_task_id ON reviews(task_id);
+CREATE INDEX IF NOT EXISTS idx_reviews_created_at ON reviews(created_at DESC);
